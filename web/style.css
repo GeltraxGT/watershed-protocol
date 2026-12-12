@@ -1,0 +1,66 @@
+:root {
+  --ink: #1c2b26;
+  --paper: #f4f7f2;
+  --accent: #1f6f5b;
+  --water: #2e7fb8;
+  --warn: #9a4a12;
+  --line: #b9c9bd;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0 auto; max-width: 820px; padding: 1.25rem 1rem 3rem;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--paper);
+}
+h1 { margin-bottom: 0.25rem; }
+.lede { font-size: 1.05rem; }
+.sim-label {
+  border: 2px dashed var(--warn); border-radius: 8px; padding: 0.6rem 0.8rem;
+  background: #fdf3e7;
+}
+#loading { font-weight: 600; }
+.controls {
+  display: grid; gap: 0.9rem; border: 1px solid var(--line);
+  border-radius: 10px; padding: 1rem; background: #fff;
+}
+fieldset { border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 0.4rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+button {
+  font: inherit; padding: 0.5rem 0.9rem; border-radius: 8px; cursor: pointer;
+  border: 2px solid var(--accent); background: #fff; color: var(--ink);
+}
+button:hover { background: #e6f2ec; }
+button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+:focus-visible { outline: 3px solid var(--water); outline-offset: 2px; }
+.seed input { font: inherit; width: 7rem; margin-left: 0.4rem; }
+.hint { margin: 0; color: #42544b; font-size: 0.92rem; }
+#status { font-weight: 600; }
+svg { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.trib, .stem { fill: none; stroke: var(--water); stroke-linecap: round; transition: stroke-width 120ms linear; }
+.trib { stroke-width: 4; }
+.stem { stroke-width: 6; }
+.source { fill: #cfe6f5; stroke: var(--water); stroke-width: 2; }
+.confluence { fill: #ffe9b8; stroke: var(--warn); stroke-width: 2; }
+.outlet { fill: #dcefe2; stroke: var(--accent); stroke-width: 2; }
+.node-label { font-weight: 700; font-size: 14px; fill: var(--ink); }
+.caption { font-size: 12px; fill: #42544b; }
+.level-label { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.rain-glyph { font-size: 20px; }
+.tank { fill: #eef4ee; stroke: var(--accent); stroke-width: 2; }
+.dam-water { fill: var(--water); transition: height 120ms linear, y 120ms linear; }
+#flood-water { transition: height 120ms linear, y 120ms linear; }
+.dam-wall { fill: #6b7a70; }
+.axis { stroke: var(--line); stroke-width: 2; }
+#bars rect { fill: var(--water); }
+.counters li { margin-bottom: 0.45rem; }
+#verdict { font-weight: 600; }
+footer { color: #42544b; font-size: 0.92rem; margin-top: 2rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

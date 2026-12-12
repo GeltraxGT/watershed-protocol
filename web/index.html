@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watershed Protocol — in-browser simulation</title>
+<meta name="description" content="Qualitative in-browser simulation of the Watershed Protocol data catchment: tributaries, dams, floodplains and confluence aggregation.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Watershed Protocol</h1>
+  <p class="lede">Events flow downhill like water: headwater sources feed tributaries,
+  tributaries merge at a confluence, a dam holds back floods, a floodplain absorbs
+  bursts, and the main stem carries what is left to the downstream outlet.</p>
+  <p class="sim-label"><strong>Honest label:</strong> this is an
+  <strong>in-browser simulation</strong>. It mirrors the core rules qualitatively
+  (aggregation, dam capacity and release limit, floodplain absorption, spill counted,
+  travel delay) — it is not the Python core and its numbers are illustrative,
+  not benchmark results.</p>
+</header>
+
+<main>
+  <p id="loading" role="status">Loading simulation…</p>
+  <noscript><p class="noscript">This demo needs JavaScript to run the in-browser
+  simulation. The protocol itself is described in SPEC.md and CONTRACT.md in the repository.</p></noscript>
+
+  <section aria-labelledby="controls-heading">
+    <h2 id="controls-heading">Controls</h2>
+    <div class="controls">
+      <fieldset>
+        <legend>Policy (same seeded rain either way)</legend>
+        <label><input type="radio" name="policy" value="watershed" checked>
+          Watershed — dams + floodplain + aggregation</label>
+        <label><input type="radio" name="policy" value="direct">
+          Direct — travel delay only, nothing held back</label>
+      </fieldset>
+      <div class="buttons">
+        <button id="storm" type="button">⛈ Run storm</button>
+        <button id="steady" type="button">Run steady rain</button>
+        <button id="pause" type="button" aria-pressed="false">Pause</button>
+        <button id="step" type="button">Step one tick</button>
+        <button id="reset" type="button">Reset</button>
+      </div>
+      <label class="seed">Rain seed
+        <input id="seed" type="number" value="42" min="0" max="999999" step="1">
+      </label>
+      <p class="hint">Keyboard: Tab to reach every control, arrow keys switch the
+      policy, Space or Enter activates a button. Toggling the policy replays the
+      exact same seeded rain, so the comparison is fair.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="map-heading">
+    <h2 id="map-heading">Catchment map</h2>
+    <p id="status" role="status" aria-live="polite">Status: ready.</p>
+    <svg id="map" viewBox="0 0 720 360" role="img"
+         aria-label="Map of the catchment: three headwater tributaries merge at a confluence, pass a dam and floodplain, then flow down the main stem to the outlet.">
+      <defs>
+        <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="8" height="8" fill="#dcefe2"></rect>
+          <line x1="0" y1="0" x2="0" y2="8" stroke="#4a7d5c" stroke-width="2"></line>
+        </pattern>
+      </defs>
+
+      <!-- rain over the headwaters (shown during storm ticks) -->
+      <g id="rain" aria-hidden="true" hidden>
+        <text x="70" y="34" class="rain-glyph">🌧 🌧 🌧</text>
+        <text x="70" y="150" class="rain-glyph">🌧 🌧</text>
+        <text x="70" y="266" class="rain-glyph">🌧 🌧 🌧</text>
+      </g>
+
+      <!-- tributaries merging -->
+      <path id="trib-a" class="trib" d="M120 60 C 220 60, 260 130, 330 165"></path>
+      <path id="trib-b" class="trib" d="M120 180 C 220 180, 270 175, 330 172"></path>
+      <path id="trib-c" class="trib" d="M120 300 C 220 300, 260 215, 330 180"></path>
+      <circle cx="110" cy="60" r="16" class="source"></circle>
+      <circle cx="110" cy="180" r="16" class="source"></circle>
+      <circle cx="110" cy="300" r="16" class="source"></circle>
+      <text x="110" y="65" text-anchor="middle" class="node-label">A</text>
+      <text x="110" y="185" text-anchor="middle" class="node-label">B</text>
+      <text x="110" y="305" text-anchor="middle" class="node-label">C</text>
+      <text x="110" y="92" text-anchor="middle" class="caption">headwaters</text>
+
+      <circle cx="338" cy="172" r="13" class="confluence"></circle>
+      <text x="338" y="148" text-anchor="middle" class="caption">confluence</text>
+      <text x="338" y="200" text-anchor="middle" class="caption" id="agg-label">aggregates same-tick events</text>
+
+      <!-- main stem to dam -->
+      <path id="stem-in" class="stem" d="M351 172 L 420 172"></path>
+
+      <!-- dam reservoir -->
+      <rect x="420" y="112" width="70" height="120" class="tank"></rect>
+      <rect id="dam-water" x="422" y="230" width="66" height="0" class="dam-water"></rect>
+      <rect x="488" y="104" width="10" height="136" class="dam-wall"></rect>
+      <text x="455" y="100" text-anchor="middle" class="caption">dam</text>
+      <text id="dam-label" x="455" y="252" text-anchor="middle" class="level-label">dam 0% full</text>
+
+      <!-- floodplain -->
+      <rect x="420" y="272" width="150" height="52" class="tank"></rect>
+      <rect id="flood-water" x="422" y="322" width="146" height="0" fill="url(#hatch)"></rect>
+      <text x="495" y="264" text-anchor="middle" class="caption">floodplain (hatched = absorbed)</text>
+      <text id="flood-label" x="495" y="342" text-anchor="middle" class="level-label">floodplain 0% used</text>
+
+      <!-- main stem to outlet -->
+      <path id="stem-out" class="stem" d="M498 172 L 630 172"></path>
+      <circle cx="648" cy="172" r="18" class="outlet"></circle>
+      <text x="648" y="177" text-anchor="middle" class="node-label">⇥</text>
+      <text x="648" y="208" text-anchor="middle" class="caption">downstream outlet</text>
+      <text id="out-label" x="648" y="140" text-anchor="middle" class="level-label">out: 0 / tick</text>
+    </svg>
+  </section>
+
+  <section aria-labelledby="counters-heading">
+    <h2 id="counters-heading">Downstream counters, in words</h2>
+    <ul class="counters">
+      <li>Downstream peak so far: <strong id="c-peak">0 volume units in one tick</strong>
+        — the worst single-tick burst the outlet has had to swallow.</li>
+      <li>Mean latency so far: <strong id="c-latency">0 ticks</strong>
+        — how long a unit of volume waited, on average, between falling as rain
+        and leaving downstream. Holding water back trades latency for a lower peak.</li>
+      <li>Volume in / out: <strong id="c-volume">0 in, 0 out</strong>;
+        still stored behind the dam or in the floodplain:
+        <strong id="c-stored">0</strong>.</li>
+      <li>Events merged away at the confluence: <strong id="c-agg">0</strong>
+        (aggregation preserves total volume, it only reduces event count).</li>
+      <li>Spilled volume: <strong id="c-spill">0</strong>
+        — overflow is counted here, never silently dropped.</li>
+      <li>Tick: <strong id="c-tick">0 of 0</strong> ·
+        Policy: <strong id="c-policy">watershed</strong> ·
+        Scenario: <strong id="c-scenario">storm</strong> ·
+        Rain seed: <strong id="c-seed">42</strong>.</li>
+    </ul>
+    <p id="verdict" aria-live="polite"></p>
+    <h3>Downstream flow per tick</h3>
+    <svg id="chart" viewBox="0 0 720 120" role="img"
+         aria-label="Bar chart of downstream volume leaving the outlet on each tick.">
+      <line x1="0" y1="110" x2="720" y2="110" class="axis"></line>
+      <g id="bars"></g>
+    </svg>
+  </section>
+
+  <section aria-labelledby="how-heading">
+    <h2 id="how-heading">How to read this</h2>
+    <p>Run the storm under <em>watershed</em>, note the downstream peak, then flip
+    to <em>direct</em>: the same seeded rain falls, but with no dam, floodplain or
+    aggregation the burst arrives downstream almost undiluted — a much higher peak,
+    at lower latency. That trade is the whole protocol: smooth the flood, pay in
+    waiting time, count every spill. Status is always written in words (percentages
+    and the status line), never shown by colour alone.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Watershed Protocol — a labelled simulation, not a deployed system.
+  Zero external resources: this page loads only its own stylesheet and script.</p>
+</footer>
+
+<script src="watershed.js"></script>
+</body>
+</html>
