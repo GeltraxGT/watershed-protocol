@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Watershed Protocol CLI (simulation).
+
+    bin/watershed demo  [--policy P] [--scenario S] [--seed N] [--ticks T]
+    bin/watershed sim   [--policy P] [--scenario S] [--seed N] [--ticks T]
+                        [--json]
+    bin/watershed bench [--seed N] [--ticks T]
+
+Exit codes: 0 ok, 2 usage-or-refusal, 1 error.
+Without the real core every subcommand refuses with exit 2 and prints no
+figures: numbers are never fabricated. Python stdlib only.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# Binding names from CONTRACT.md, used for usage validation even before the
+# core is importable. When the core is present its own lists win.
+CONTRACT_POLICIES = ("direct", "watershed", "dam_only", "floodplain_only",
+                     "agg_only")
+CONTRACT_SCENARIOS = ("steady", "storm", "staggered_storms", "drought",
+                      "prolonged_rain")
+DEFAULT_TICKS = 240
+BENCH_SEED_COUNT = 5
+
+SCALAR_FIELDS = (
+    "events_in", "volume_in", "events_out", "volume_out",
+    "peak_events_per_tick", "peak_volume_per_tick",
+    "mean_latency", "p95_latency",
+    "spilled_volume", "stored_volume", "aggregated_events",
+    "dam_peak_fill_fraction", "floodplain_peak_use_fraction",
+)
+
+
+def load_core():
+    """Return the core module, or None if it is absent."""
+    for name in ("watershed.sim", "watershed.core", "watershed"):
+        try:
+            module = __import__(name, fromlist=["run_scenario"])
+        except ImportError as exc:
+            if exc.name and not exc.name.startswith("watershed"):
+                raise
+            continue
+        if all(hasattr(module, attr)
+               for attr in ("POLICIES", "SCENARIOS", "run_scenario")):
+            return module
+    return None
+
+
+def refuse_no_core():
+    print("refusing: watershed core not found (watershed/sim.py or "
+          "watershed/core.py). This is a simulation and no figures are "
+          "printed without the real core.", file=sys.stderr)
+    return 2
+
+
+def fmt(value):
+    if isinstance(value, float):
+        return "%.3f" % value
+    return str(value)
+
+
+def describe(label, result):
+    lines = ["%s:" % label]
+    for field in SCALAR_FIELDS:
+        if field in result:
+            lines.append("  %-30s %s" % (field, fmt(result[field])))
+    return lines
+
+
+def run_one(core, policy, scenario, seed, ticks):
+    return core.run_scenario(policy, scenario, seed=seed, ticks=ticks)
+
+
+def cmd_demo(core, args):
+    policies = ("direct",) if args.policy == "direct" \
+        else ("direct", args.policy)
+    results = {}
+    for policy in policies:
+        results[policy] = run_one(core, policy, args.scenario,
+                                  args.seed, args.ticks)
+    print("Watershed Protocol demo (in-process simulation, seed=%d, "
+          "scenario=%s, ticks=%d)" % (args.seed, args.scenario, args.ticks))
+    print("Same seeded arrivals for every policy; figures below come "
+          "from the real core.")
+    for policy in policies:
+        for line in describe(policy, results[policy]):
+            print(line)
+    if len(policies) == 2:
+        base, other = results["direct"], results[args.policy]
+        print("In words: %s peak volume per tick %s vs direct %s; "
+              "mean latency %s ticks vs %s; spilled volume %s vs %s; "
+              "stored at end %s vs %s."
+              % (args.policy,
+                 fmt(other["peak_volume_per_tick"]),
+                 fmt(base["peak_volume_per_tick"]),
+                 fmt(other["mean_latency"]), fmt(base["mean_latency"]),
+                 fmt(other["spilled_volume"]), fmt(base["spilled_volume"]),
+                 fmt(other["stored_volume"]), fmt(base["stored_volume"])))
+    return 0
+
+
+def cmd_sim(core, args):
+    result = run_one(core, args.policy, args.scenario, args.seed, args.ticks)
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True, default=str))
+        return 0
+    print("Watershed Protocol sim (simulation): policy=%s scenario=%s "
+          "seed=%d ticks=%d"
+          % (args.policy, args.scenario, args.seed, args.ticks))
+    for line in describe("result", result):
+        print(line)
+    return 0
+
+
+def cmd_bench(args):
+    bench = ROOT / "bench" / "bench.py"
+    if not bench.exists():
+        print("refusing: bench/bench.py not found", file=sys.stderr)
+        return 2
+    seeds = ",".join(str(args.seed + i) for i in range(BENCH_SEED_COUNT))
+    proc = subprocess.run(
+        [sys.executable, str(bench), "--seeds", seeds,
+         "--ticks", str(args.ticks)])
+    if proc.returncode == 0:
+        return 0
+    if proc.returncode == 2:
+        return 2
+    return 1
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="watershed",
+        description="Watershed Protocol CLI (simulation). Exit codes: "
+                    "0 ok, 2 usage-or-refusal, 1 error.")
+    sub = parser.add_subparsers(dest="command")
+
+    demo = sub.add_parser(
+        "demo", help="compare direct vs a policy on the same seeded "
+                     "scenario")
+    demo.add_argument("--policy", default="watershed",
+                      help="policy to compare against direct "
+                           "(default: watershed)")
+    demo.add_argument("--scenario", default="storm",
+                      help="scenario (default: storm)")
+    demo.add_argument("--seed", type=int, default=42,
+                      help="seed (default: 42)")
+    demo.add_argument("--ticks", type=int, default=DEFAULT_TICKS,
+                      help="ticks per run (default: %d)" % DEFAULT_TICKS)
+
+    sim = sub.add_parser("sim", help="run one policy/scenario/seed")
+    sim.add_argument("--policy", default="watershed",
+                     help="policy (default: watershed)")
+    sim.add_argument("--scenario", default="storm",
+                     help="scenario (default: storm)")
+    sim.add_argument("--seed", type=int, default=42,
+                     help="seed (default: 42)")
+    sim.add_argument("--ticks", type=int, default=DEFAULT_TICKS,
+                     help="ticks per run (default: %d)" % DEFAULT_TICKS)
+    sim.add_argument("--json", action="store_true",
+                     help="print the full result record as JSON")
+
+    bench = sub.add_parser(
+        "bench", help="run the full benchmark matrix (>=%d seeds) and "
+                      "write bench/results.json" % BENCH_SEED_COUNT)
+    bench.add_argument("--seed", type=int, default=42,
+                       help="first seed; %d consecutive seeds are used "
+                            "(default: 42)" % BENCH_SEED_COUNT)
+    bench.add_argument("--ticks", type=int, default=DEFAULT_TICKS,
+                       help="ticks per run (default: %d)" % DEFAULT_TICKS)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)  # argparse exits 2 on usage errors
+    if not args.command:
+        parser.print_usage(sys.stderr)
+        return 2
+    if args.ticks <= 0:
+        parser.error("--ticks must be positive")  # exits 2
+
+    try:
+        core = load_core()
+    except Exception as exc:
+        print("error: core import failed: %s: %s"
+              % (type(exc).__name__, exc), file=sys.stderr)
+        return 1
+    policies = tuple(core.POLICIES) if core else CONTRACT_POLICIES
+    scenarios = tuple(core.SCENARIOS) if core else CONTRACT_SCENARIOS
+
+    if args.command in ("demo", "sim"):
+        if args.policy not in policies:
+            print("usage error: unknown policy %r (choose from: %s)"
+                  % (args.policy, ", ".join(policies)), file=sys.stderr)
+            return 2
+        if args.scenario not in scenarios:
+            print("usage error: unknown scenario %r (choose from: %s)"
+                  % (args.scenario, ", ".join(scenarios)), file=sys.stderr)
+            return 2
+
+    if args.command == "bench":
+        # bench.py owns the core-absence refusal; propagate its code.
+        return cmd_bench(args)
+
+    if core is None:
+        return refuse_no_core()
+
+    try:
+        if args.command == "demo":
+            return cmd_demo(core, args)
+        return cmd_sim(core, args)
+    except ValueError as exc:
+        print("usage error: %s" % exc, file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print("error: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
